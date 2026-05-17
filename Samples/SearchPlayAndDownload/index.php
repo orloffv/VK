@@ -11,6 +11,18 @@ error_reporting(E_ALL);
 require_once('../../src/VK/VK.php');
 require_once('../../src/VK/VKException.php');
 
+function html_escape($value)
+{
+    return htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+}
+
+function jsonp_callback_name($value)
+{
+    return preg_match('/^[A-Za-z_$][0-9A-Za-z_$]*(\.[A-Za-z_$][0-9A-Za-z_$]*)*$/', $value)
+        ? $value
+        : 'callback';
+}
+
 $vk_config = [
     'app_id'        => '{YOUR_APP_ID}',
     'api_secret'    => '{YOUR_API_SECRET}',
@@ -20,13 +32,24 @@ $vk_config = [
 try {
     $vk = new VK\VK($vk_config['app_id'], $vk_config['api_secret'], $vk_config['access_token']);
 
+    // Return audio metadata through the server so the access token is not exposed to the browser.
+    if (isset($_GET['audio']) && !empty($_GET['audio'])) {
+        $rs = $vk->api('audio.getById', ['audios' => $_GET['audio']]);
+        $callback = jsonp_callback_name(isset($_GET['callback']) ? $_GET['callback'] : 'callback');
+
+        header('Content-Type: application/javascript; charset=utf-8');
+        echo $callback . '(' . json_encode($rs) . ');';
+        die();
+    }
+
     // Rename and download audio file
     if (isset($_GET['download']) && !empty($_GET['download'])) {
         $rs = $vk->api('audio.getById', ['audios' => $_GET['download']]);
         if (isset($rs['response'])) {
             $rs = $rs['response'][0];
+            $filename = preg_replace('/[\r\n"]+/', '', $rs['artist'].' - '.$rs['title'].'.mp3');
             header('Content-Type: application/force-download');
-            header('Content-Disposition: attachment; filename="'.$rs['artist'].' - '.$rs['title'].'.mp3"');
+            header('Content-Disposition: attachment; filename="'.$filename.'"');
             readfile($rs['url']);
         }
         die();
@@ -52,12 +75,7 @@ try {
 <head>
     <meta charset="utf-8" />
     <title>Search and download mp3</title>
-    
     <script src="script.js"></script>
-    <script>
-        // Copy vk access token to js global namesapce
-        var vk_access_token = '<?= $vk_config['access_token']; ?>';
-    </script>
     <style>
     body {
         font-family: Tahoma;
@@ -116,7 +134,7 @@ try {
     <div class="center">
         <div class="search-string">
             <form method="get" action="" >
-                <input type="search" name="q" value="<?= $q; ?>" placeholder="Letters enter her" />
+                <input type="search" name="q" value="<?= html_escape($q); ?>" placeholder="Letters enter her" />
                 <input type="submit" value="Search" />
             </form>
         </div>
@@ -126,9 +144,9 @@ try {
                 foreach ($rs['response'] as $value) {
                     if (!is_array($value)) continue;
                     $aid = $value['owner_id'].'_'.$value['aid'];
-                    echo '<li data-id="'.$aid.'">';
-                    echo '<a class="download" href="?download='.$aid.'" title="Download">&darr;</a>';
-                    echo '<a class="play" href="#play='.$aid.'">'.$value['artist'].' — '.$value['title'];
+                    echo '<li data-id="'.html_escape($aid).'">';
+                    echo '<a class="download" href="?download='.urlencode($aid).'" title="Download">&darr;</a>';
+                    echo '<a class="play" href="#play='.html_escape($aid).'">'.html_escape($value['artist']).' — '.html_escape($value['title']);
                     echo ' ('.floor($value['duration']/60).':'.(($value['duration']%60<10?'0':'').$value['duration']%60).')</a>';
                     echo '</li>';
                 }

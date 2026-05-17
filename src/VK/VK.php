@@ -61,6 +61,9 @@ class VK
     {
         $this->app_id = $app_id;
         $this->api_secret = $api_secret;
+        if (!function_exists('curl_init')) {
+            throw new VKException('PHP cURL extension is required.');
+        }
         $this->ch = curl_init();
         if (!is_null($access_token)) { $this->setAccessToken($access_token); }
     }
@@ -71,7 +74,10 @@ class VK
      */
     public function __destruct()
     {
-        curl_close($this->ch);
+        if (is_resource($this->ch) ||
+            (class_exists('CurlHandle') && $this->ch instanceof \CurlHandle)) {
+            curl_close($this->ch);
+        }
     }
 
     /**
@@ -92,9 +98,14 @@ class VK
      */
     public function setAccessToken($access_token)
     {
+        $previous_access_token = $this->access_token;
+        $previous_auth = $this->auth;
+
         $this->access_token = $access_token;
         $this->auth = $this->checkAccessToken();
         if (!$this->auth) {
+            $this->access_token = $previous_access_token;
+            $this->auth = $previous_auth;
             throw new VKException('Invalid access token.');
         }
     }
@@ -156,9 +167,15 @@ class VK
         $rs = json_decode($this->request(
             $this->createUrl(self::ACCESS_TOKEN_URL, $parameters)), true);
 
+        if (!is_array($rs)) {
+            throw new VKException('Invalid access token response.');
+        }
+
         if (isset($rs['error'])) {
             throw new VKException($rs['error'] .
-                (!isset($rs['error_description']) ?: ': ' . $rs['error_description']));
+                (isset($rs['error_description']) ? ': ' . $rs['error_description'] : ''));
+        } elseif (!isset($rs['access_token'])) {
+            throw new VKException('Access token is missing in response.');
         } else {
             $this->auth = true;
             $this->access_token = $rs['access_token'];
@@ -256,7 +273,12 @@ class VK
             CURLOPT_URL             => $url
         ));
 
-        return curl_exec($this->ch);
+        $response = curl_exec($this->ch);
+        if ($response === false) {
+            throw new VKException('Request failed: ' . curl_error($this->ch));
+        }
+
+        return $response;
     }
 
 };

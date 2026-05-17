@@ -30,8 +30,10 @@ function play_audio(aid) {
         audio.style.display = "block";
         audio.play();
     } else {
-        var url = 'https://api.vk.com//method/audio.getById.json?audios='+aid+'&access_token='+vk_access_token;
+        var url = '?audio=' + encodeURIComponent(aid);
         ScriptRequest(url, function(data) {
+            if (!data.response || !data.response[0]) return;
+
             audio = document.createElement('audio');
             audio.controls = audio.autoplay = true;
             document.querySelector('[data-id="'+aid+'"]').appendChild(audio);
